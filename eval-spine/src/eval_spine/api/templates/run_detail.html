@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Run {{ run.label }} — Eval Spine{% endblock %}
+{% block content %}
+
+<div class="section-title">Run {{ run.id[:8] }} &middot; {{ run.label }}</div>
+
+<div class="grid">
+  <div class="card">
+    <div class="label">Average LLM Score</div>
+    <div class="value">{{ "%.2f"|format(run.average_llm_score or 0) }} / 10</div>
+  </div>
+  <div class="card">
+    <div class="label">Overall Accuracy</div>
+    <div class="value">{{ "%.1f"|format((run.overall_accuracy or 0) * 100) }}%</div>
+  </div>
+  <div class="card">
+    <div class="label">Intent Accuracy</div>
+    <div class="value">{{ "%.1f"|format((run.intent_accuracy or 0) * 100) }}%</div>
+  </div>
+  <div class="card">
+    <div class="label">Hallucination Rate</div>
+    <div class="value">{{ "%.1f"|format((run.hallucination_rate or 0) * 100) }}%</div>
+  </div>
+  <div class="card">
+    <div class="label">Deployment Gate</div>
+    <div class="value">
+      {% if decision.passed %}
+        <span class="badge pass">PASSED</span>
+      {% else %}
+        <span class="badge fail">BLOCKED</span>
+      {% endif %}
+    </div>
+  </div>
+</div>
+<p class="reasoning">{{ decision.reason }}</p>
+
+<div class="section-title">Per-Example Results ({{ results|length }})</div>
+<table>
+  <thead>
+    <tr>
+      <th>ID</th><th>Customer Message</th><th>Intent</th><th>Overall</th>
+      <th>Accuracy</th><th>Correctness</th><th>Helpful</th><th>Tone</th>
+      <th>Hallucination</th><th>Reasoning</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for r in results %}
+    <tr>
+      <td>{{ r.golden_example.external_id }}</td>
+      <td class="msg-cell">{{ r.golden_example.customer_message[:80] }}{% if r.golden_example.customer_message|length > 80 %}…{% endif %}</td>
+      <td>
+        {% if r.intent_correct %}✅{% else %}❌{% endif %}
+        {{ r.agent_predicted_intent }}
+      </td>
+      <td>
+        {% set cls = "score-high" if r.overall_score >= 8 else ("score-mid" if r.overall_score >= 6 else "score-low") %}
+        <span class="score-pill {{ cls }}">{{ "%.1f"|format(r.overall_score) }}</span>
+      </td>
+      <td>{{ "%.1f"|format(r.accuracy_score) }}</td>
+      <td>{{ "%.1f"|format(r.correctness_score) }}</td>
+      <td>{{ "%.1f"|format(r.helpfulness_score) }}</td>
+      <td>{{ "%.1f"|format(r.tone_score) }}</td>
+      <td>{% if r.hallucination_detected %}⚠️ Yes{% else %}—{% endif %}</td>
+      <td class="reasoning">{{ r.judge_reasoning }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+{% endblock %}

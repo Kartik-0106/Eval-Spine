@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Eval Spine — Dashboard{% endblock %}
+{% block content %}
+
+{% if latest %}
+<div class="section-title">Latest Run &middot; {{ latest.label }}</div>
+<div class="grid">
+  <div class="card">
+    <div class="label">Average LLM Score</div>
+    <div class="value">{{ "%.2f"|format(latest.average_llm_score or 0) }} / 10</div>
+  </div>
+  <div class="card">
+    <div class="label">Overall Accuracy</div>
+    <div class="value">{{ "%.1f"|format((latest.overall_accuracy or 0) * 100) }}%</div>
+  </div>
+  <div class="card">
+    <div class="label">Intent Accuracy</div>
+    <div class="value">{{ "%.1f"|format((latest.intent_accuracy or 0) * 100) }}%</div>
+  </div>
+  <div class="card">
+    <div class="label">Hallucination Rate</div>
+    <div class="value">{{ "%.1f"|format((latest.hallucination_rate or 0) * 100) }}%</div>
+  </div>
+  <div class="card">
+    <div class="label">Failed Responses</div>
+    <div class="value">{{ latest.failed_count }} / {{ latest.total_examples }}</div>
+  </div>
+  <div class="card">
+    <div class="label">Deployment Gate</div>
+    <div class="value">
+      {% if latest.gate_passed is none %}
+        <span class="badge pending">PENDING</span>
+      {% elif latest.gate_passed %}
+        <span class="badge pass">PASSED</span>
+      {% else %}
+        <span class="badge fail">BLOCKED</span>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="empty-state">No evaluation runs yet. Run <code>eval-spine run-eval</code> to get started.</div>
+{% endif %}
+
+<div class="section-title">Run History</div>
+{% if runs %}
+<table>
+  <thead>
+    <tr>
+      <th>Started</th><th>Label</th><th>Avg Score</th><th>Accuracy</th>
+      <th>Intent Acc.</th><th>Hallucination</th><th>Gate</th><th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for run in runs %}
+    <tr>
+      <td>{{ run.started_at.strftime("%Y-%m-%d %H:%M") }}</td>
+      <td>{{ run.label }}</td>
+      <td>{{ "%.2f"|format(run.average_llm_score or 0) }}</td>
+      <td>{{ "%.1f"|format((run.overall_accuracy or 0) * 100) }}%</td>
+      <td>{{ "%.1f"|format((run.intent_accuracy or 0) * 100) }}%</td>
+      <td>{{ "%.1f"|format((run.hallucination_rate or 0) * 100) }}%</td>
+      <td>
+        {% if run.gate_passed is none %}
+          <span class="badge pending">PENDING</span>
+        {% elif run.gate_passed %}
+          <span class="badge pass">PASSED</span>
+        {% else %}
+          <span class="badge fail">BLOCKED</span>
+        {% endif %}
+      </td>
+      <td><a href="/runs/{{ run.id }}">View →</a></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="empty-state">Nothing here yet.</div>
+{% endif %}
+
+{% endblock %}

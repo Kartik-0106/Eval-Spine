@@ -1,0 +1,114 @@
+name: Eval Gate — Pre-Deployment Evaluation
+
+# Runs the AI Evaluation Harness against the golden dataset on every push/PR
+# to main, and again as a required gate immediately before deployment.
+# The job fails (blocking merge/deploy) if the deployment gate does not pass
+# (average LLM score < 8/10, hallucination rate too high, or intent accuracy
+# too low — see src/eval_spine/gate/deployment_gate.py).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+  workflow_call:
+    outputs:
+      gate_passed:
+        description: "Whether the deployment gate passed"
+        value: ${{ jobs.evaluate.outputs.gate_passed }}
+
+jobs:
+  evaluate:
+    name: Run Evaluation Harness
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      gate_passed: ${{ steps.gate.outcome == 'success' }}
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: eval_user
+          POSTGRES_PASSWORD: eval_password
+          POSTGRES_DB: eval_spine
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: pytest tests/ -v --tb=short
+
+      - name: Lint with ruff
+        run: ruff check src/ tests/
+        continue-on-error: true # non-blocking; surface style issues without failing the gate
+
+      - name: Initialize database schema
+        env:
+          DATABASE_URL: postgresql://eval_user:eval_password@localhost:5432/eval_spine
+        run: eval-spine init-db
+
+      - name: Seed golden dataset
+        env:
+          DATABASE_URL: postgresql://eval_user:eval_password@localhost:5432/eval_spine
+        run: eval-spine seed-dataset
+
+      - name: Run evaluation + deployment gate
+        id: gate
+        env:
+          DATABASE_URL: postgresql://eval_user:eval_password@localhost:5432/eval_spine
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          JUDGE_PROVIDER: anthropic
+          JUDGE_MODEL: claude-sonnet-4-6
+          AGENT_PROVIDER: anthropic
+          AGENT_MODEL: claude-sonnet-4-6
+          MIN_AVERAGE_SCORE: "8.0"
+          MAX_HALLUCINATION_RATE: "0.05"
+          MIN_INTENT_ACCURACY: "0.85"
+          EVAL_RUN_LABEL: ${{ github.sha }}
+        run: eval-spine ci-gate --label "${{ github.sha }}"
+
+      - name: Upload evaluation summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evaluation-results-${{ github.sha }}
+          path: |
+            *.log
+          if-no-files-found: ignore
+
+  deploy:
+    name: Deploy (gated)
+    needs: evaluate
+    if: github.ref == 'refs/heads/main' && needs.evaluate.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deployment gate passed — proceeding with deploy
+        run: |
+          echo "✅ Evaluation gate passed. Proceeding to deploy."
+          # Insert real deployment steps here, e.g.:
+          # - docker build & push
+          # - kubectl apply / helm upgrade
+          # - flyctl deploy / vercel deploy / etc.
